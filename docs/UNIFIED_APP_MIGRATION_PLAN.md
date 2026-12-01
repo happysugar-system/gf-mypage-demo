@@ -341,3 +341,54 @@ authenticated実行可能なSECURITY DEFINER関数のうち、次を本文確認
 
 ### 現段階で変更していないもの
 DBテーブル、RLS、GRANT、RPC、Auth設定、Storage、Secrets、Edge Functions、GAS、GitHub Pagesの本番公開先は変更していない。調査はカタログ・管理API・Security/Performance Advisorの読み取りのみ。
+
+
+## 13. 既存トップ画面・スタッフログインの再利用（2026-12-01追加）
+
+追加調査により、GOLD FIRSTのスタッフ用統合入口は `gf-ledger` に既に存在することを確認した。新しいトップ画面をゼロから作らず、これを統合アプリの正規入口として拡張する。
+
+### 正規入口
+- `happysugar-system/gf-ledger/index.html`: 「GOLD FIRST 業務システム」のトップ画面。メール認証済みユーザーを取得し、`gf_staff_access_self` でスタッフ権限を確認してから表示するfail-closedのガードがある。
+- `happysugar-system/gf-ledger/portal/index.html`: スタッフ用OTPログイン。ログイン後に `gf_staff_access_self` を確認し、権限がある場合だけトップ画面へ遷移する。
+- `happysugar-system/gf-mypage-demo/index.html`: ドライバー向けメールOTP・本人確認申請・本人の申込状況を扱う画面。スタッフトップの置き換え対象ではなく、ドライバー領域として維持する。
+- 3画面とも同じ最終本番Supabase project ID `tgxrnrqxafytyqfwwsag` とPublishable Keyを参照していることをコードで確認した。Publishable Keyは公開用途のキーであり、秘密キーではない。
+
+### 現在のスタッフトップメニュー（gf-ledger/main/index.html）
+- 車両・ドライバー管理（現行GAS Web Appへ遷移）
+- 車両進捗・納車日管理
+- 月別納車管理
+- 勤怠・シフト管理（既存GAS Web App）
+- LINE受付管理
+- 法人管理・担当者管理
+- 最高管理者専用のスタッフ・権限管理（条件付き表示）
+
+トップ画面には既に共通ログイン、通知バッジ、スタッフ権限チェック、ログアウトがある。今後の「統合」はこの入口に既存モジュールを整理して集約し、個別画面の認証を二重化しない方針とする。各モジュールはAPI側でも権限確認を続ける。
+
+### 既存スタッフ画面の扱い
+`gf-ledger/main/vehicle-driver-management-integration-live-test.html` は、画面上に「統合検証版：実保存は TEST-001 のみ。その他は従来のサンプル」と明示されている。見た目・コンポーネントの参考にはできるが、車両全件の本番管理画面としてそのまま入口にしない。実際の車両・ドライバー管理メニューは既存GAS Web Appへ遷移するため、移行時はその稼働GASの機能と最新ソースを照合する。
+
+### 月別納車管理
+`integrations/monthly-delivery/monthly-delivery-panel.js` は、既存スタッフ認証済みのデータ取得関数を受け取って動作するコンポーネントとして再利用候補。READMEでは既存車両・ドライバー管理HTML内部への組込みを想定し、認証なしGAS公開APIを禁止している。月別納車Edge Functionはスタッフ権限を検証し、読み取りは台帳・実績履歴から取得、納車完了は別の署名付きGAS Bridgeを通す設計。書込フラグと実際のGAS配備版が一致するまでは本番の完了操作を接続しない。
+
+### 事故管理
+`gf-ledger/test/dynamic-assignment-cutover-20261125/integrations/accident/accident-api.js` と `accident-panel.js` は、固定の検証受付ID `ACC-20261201100000-a00001` と `gf_accident_*_test` RPCに結び付いた検証UIである。コンポーネント分離や画面構成は再利用できるが、データアクセス層は本番用APIに置き換える。検証用の固定受付ID・固定ユーザーUUID・テストRPCを本番画面に残さない。
+
+## 14. リポジトリ間のブランチ運用・統合基準
+
+### gf-mypage-demo
+`main` と `review/driver-mypage-nov25` は分岐している。比較結果はreview側が115コミット先行、main側が6コミット先行。レビュー側には書類再提出・承認、月別納車、通知、GAS Bridge等の追加実装があるが、`driver-mypage-nov25-review.html` はLIFF/デモ導線を含み、`DEMO_LINK_ENDPOINT` が別のSupabaseプロジェクト（zwprphmfgobkektzsuti）を参照している。最終本番プロジェクトへそのまま接続してはならない。必要な機能コードだけを抽出し、正規project ID・既存Auth・権限に合わせて移植する。
+
+### gf-ledger
+`main` と `test/dynamic-assignment-cutover-20261125` も分岐している。比較結果はtest側が128コミット先行、main側が17コミット先行。test側には車両依頼高速化、割当・取消、月別納車、事故管理UI/API、Fast Upload、テスト群が追加されている。
+
+test側の実装は有用な資産だが、ブランチ全体をmainへマージしない。特に次の区別を維持する。
+- `gf-fast-upload-prod` と `gf-fast-drive-worker-prod` のコード・DB migrationは、名前にprodがあっても実配備・書込許可・GAS接続が一致するまで本番運用済みとみなさない。
+- `gf-monthly-delivery-review` は関数内でBearer/JWT・gf_reception_access権限を検証するが、GAS書込はEdge/GAS双方のフラグと署名Bridgeの検証が必要。
+- 動的割当のREADMEは、台帳正本・3シート更新・同期遅延時の再照合・二重操作防止を維持するよう指示している。これを短絡してSupabase直接書込に置き換えない。
+- 事故管理UIはテストRPCに固定接続されているため、本番化は別の本番API・テーブル・ファイル権限の設計後。
+
+### 統合ルール
+- `gf-ledger/main` の既存トップ画面とスタッフログインを正規入口として維持する。
+- `gf-mypage-demo/main` のドライバーマイページと本人確認フローをドライバー入口として維持する。
+- `review/*` / `test/*` の機能は、ソース・依存関数・migration・実配備状況を照合した上で必要なものだけを選択移植する。
+- mainへの直接更新・GitHub Pages公開・本番GASデプロイ・Supabase DB/Function変更は、対象と切替手順を明示して個別承認を得る。
