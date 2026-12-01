@@ -128,3 +128,35 @@ test('受付確認待ちは表示のみ受付済みに変換し、LINE承認は�
  });
 
 test('既存ドライバーの申込なし・車両ありは車両メニューのみ',()=>{const start=html.indexOf('function driverMenuState('),end=html.indexOf('let noticeRequest=',start);const menu=new Function(html.slice(start,end)+';return driverMenuState;')();const result=menu({vehicles:[{'区分/ステータス':'貸出中'}]});assert.equal(result.application,false);assert.equal(result.vehicles,true);assert.equal(menu({application:{},vehicles:[]}).application,true);});
+
+test('車両情報が取得できないときもスタッフのお知らせをバナーに表示する', async () => {
+  const {runInNewContext}=await import('node:vm');
+  const page=readFileSync(new URL('../driver-mypage-nov25-review.html',import.meta.url),'utf8');
+  const start=page.indexOf(' let noticeRequest=0');
+  const end=page.indexOf(" document.addEventListener('visibilitychange'",start);
+  const elements=new Map();
+  const element=()=>({
+    hidden:false,style:{},children:[],textContent:'',
+    replaceChildren(){this.children=[];},append(child){this.children.push(child);},
+    get childElementCount(){return this.children.length;},
+  });
+  const ctx={
+    document:{
+      createElement:element,
+      getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}
+    },
+    liff:{getIDToken:()=> 'fixture-line-token'},
+    fetch:async (url,{body})=>{
+      assert.match(url,/gf-line-driver-vehicles-detail-review$/);
+      assert.deepEqual(JSON.parse(body),{action:'notices',line_id_token:'fixture-line-token'});
+      return Response.json({notices:['営業日のご案内']});
+    },
+    AbortSignal,readDriverVehicles:async()=>{throw Error('車両取得不可');},
+    readDocumentRequests:async()=>({document_requests:[]}),
+    driverMenuState:()=>({application:false,vehicles:false}),
+  };
+  await runInNewContext(page.slice(start,end)+'\nrefreshDriverNotices()',ctx);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements.get('lineDriverNotice').hidden,false);
+  assert.equal(elements.get('lineDriverNoticeText').children[0].textContent,'営業日のご案内');
+});

@@ -14,6 +14,14 @@ const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVI
 const {data:links,error:le}=await db.from('gf_line_auth_role_links').select('subject_id').eq('line_user_id',line.sub).eq('role_type','driver').eq('status','active').limit(2);
 if(le||links?.length!==1)return reply({error:'ドライバーの承認が必要です'},403);
 const driverId=links[0].subject_id;
+if(b.action==='notices'){
+ const now=new Date().toISOString();
+ const {data,error}=await db.from('gf_driver_notices').select('body').eq('enabled',true)
+   .lte('starts_at',now).or('ends_at.is.null,ends_at.gt.'+now)
+   .order('starts_at',{ascending:false}).order('id',{ascending:false}).limit(10);
+ if(error)return reply({error:'お知らせを取得できませんでした'},503);
+ return reply({notices:(data||[]).map(n=>n.body).filter(Boolean)});
+}
 const {data:driver,error:de}=await db.from('gf_driver_match_master_prod').select('driver_id').eq('driver_id',driverId).maybeSingle();
 if(de||!driver)return reply({error:'ドライバー情報がありません'},404);
 const {data:apps,error:ae}=await db.from('gf_mypage_applications_prod').select('receipt_id,driver_id,received_at,reception_status,contract_status,contract_updated_at,delivery_wish,start_wish,updated_at').eq('driver_id',driverId).order('updated_at',{ascending:false}).order('receipt_id',{ascending:false}).limit(1);if(ae)return reply({error:'申込情報を取得できませんでした'},503);

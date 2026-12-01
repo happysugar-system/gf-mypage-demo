@@ -24,13 +24,13 @@ function GF157_同期_(write){
   const sh=ss.getSheetByName(GF157_CONFIG.SHEET_NAME);
   if(!sh)throw Error('ドライバーマスターがありません');
   const header=sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
-  const names=['DriverID','電話番号','契約者メールアドレス','紹介元','所属会社名','緊急連絡先氏名','緊急連絡先電話番号'];
+  const names=['DriverID','フリガナ','稼働エリア','電話番号','契約者メールアドレス','紹介元','所属会社名','緊急連絡先氏名','緊急連絡先電話番号'];
   const cols={};
   names.forEach(n=>{const indices=header.map((v,i)=>v===n?i+1:0).filter(Boolean);if(indices.length!==1)throw Error('列名が不正: '+n);cols[n]=indices[0];});
   const last=sh.getLastRow(),ids=last>1?sh.getRange(2,cols.DriverID,last-1,1).getDisplayValues().flat():[];
   const response=GF157_API_('get');
   if(response.status!=='ok'||!Array.isArray(response.requests)||response.requests.length>GF157_CONFIG.MAX_REQUESTS)throw Error('API応答不正');
-  const mapping={phone_number:'電話番号',email:'契約者メールアドレス',referral_source:'紹介元',company_name:'所属会社名',emergency_contact_name:'緊急連絡先氏名',emergency_contact_phone:'緊急連絡先電話番号'};
+  const mapping={name_kana:'フリガナ',operating_area:'稼働エリア',phone_number:'電話番号',email:'契約者メールアドレス',referral_source:'紹介元',company_name:'所属会社名',emergency_contact_name:'緊急連絡先氏名',emergency_contact_phone:'緊急連絡先電話番号'};
   const seen=new Set();
   for(const item of response.requests){
    result.checked++;
@@ -66,7 +66,7 @@ function GF157_同期_(write){
     const ack=GF157_API_('post',{driver_id:id,updated_at:item.updated_at,result:'applied'});
     if(!['recorded','stale_or_already_recorded'].includes(ack.status))throw Error('完了通知失敗');
     result.acknowledged++;
-   }catch(e){result.conflict++;console.error('GF157 '+String(e.message||e));break;}
+   }catch(e){result.conflict++;console.error('GF157 '+String(e.message||e));}
   }
   console.log(JSON.stringify(result));return result;
  }finally{lock.releaseLock();}
