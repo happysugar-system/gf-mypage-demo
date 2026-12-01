@@ -251,3 +251,53 @@ Supabase Auth + Edge Functions（業務API境界）
 5. 共通アプリの画面骨格とAPI契約を設計し、最初は読み取り専用で接続する。
 
 **この設計ブランチでは、上記の棚卸し・設計文書だけを追加する。既存画面・Edge Functions・DB・GAS・本番データの変更は行わない。**
+
+
+## 11. 本番Supabase採用決定と追加監査（2026-12-01）
+
+### 採用決定
+利用者の明示決定により、Project ID `tgxrnrqxafytyqfwwsag`（表示名 `goldfirst-tokyo-test`）をGOLD FIRST統合アプリの**最終本番Supabaseプロジェクト**として採用する。別プロジェクトへの移行は前提としない。
+
+ただし、プロジェクト名に `test` が含まれること、同一DB内に本番系と検証系のテーブルが共存することは事実として記録する。採用決定は「全データ・全テーブルを直ちに本番公開してよい」という意味ではない。公開前に業務データと検証データを分離し、権限・API・Storage・Auth設定を本番基準へ整える。
+
+### DBの混在状況（テーブル定義・行数の調査結果）
+同一プロジェクト内で以下を確認した。
+
+| 用途 | テーブル | 調査時の行数 |
+|---|---|---:|
+| 車両データ | gf_vehicles | 208 |
+| 車両検証データ | gf_vehicles_test | 210（list_tables表示） |
+| ドライバー照合 | gf_driver_match_master_prod | 180 |
+| ドライバー照合（別系統） | gf_driver_match_master | 168 |
+| マイページ申込 | gf_mypage_applications_prod | 28 |
+| マイページ申込（別系統） | gf_mypage_applications | 14 |
+| 事故検証 | gf_accident_cases_test | 1 |
+| 事故タスク検証 | gf_accident_tasks_test | 12 |
+| 事故履歴検証 | gf_accident_history_test | 14 |
+| 事故書類検証 | gf_accident_documents_test | 0 |
+
+注: 件数は調査時点の管理API表示値であり、移行時の固定値や保証値ではない。SQLのreltuplesは一部テーブルで未ANALYZEのため推定不能（-1）。データをコピー・削除・統合する前にCOUNT(*)、主キー、重複、内容の照合が必要。
+
+### RLS・権限監査で見つかった優先課題
+- publicテーブルは調査対象すべてRLS有効だが、Supabase Security Advisorは「RLS enabled, no policy」を48件報告した。RLSが有効でもポリシーがない場合、通常のanon/authenticated経由アクセスは拒否される設計になり得る一方、service_role等のサーバー権限経由のアクセスは別途監査が必要。テーブルごとのGRANTとEdge Functionの認証・認可を一緒に確認する。
+- gf_vehicles、gf_driver_match_master_prod、gf_mypage_applications_prod等、RLS有効かつポリシーなしのテーブルが存在する。現状のEdge Functionはservice_roleでアクセスするものがあるため、関数内のJWT検証・スタッフ権限確認・返却列制限が必須。
+- Security AdvisorはSECURITY DEFINER RPCのうち、gf_mypage_claim_existing_verified_email、gf_mypage_contact_for_current_user、gf_mypage_vehicle_summary_for_current_user、gf_staff_access_self、rls_auto_enable などについてauthenticatedから実行可能と報告した。これは直ちに脆弱性を意味しないが、関数本文・search_path固定・呼出権限・返却情報・副作用を個別確認する。特にrls_auto_enableは用途と実行権限を優先確認する。
+- AuthのLeaked Password Protectionが無効とのWARNを確認。最終本番公開前に有効化を検討する。
+- Performance Advisorは外部キーの未インデックス5件、RLSポリシー内auth関数の行ごと再評価3件、複数許可ポリシー1件等をINFO/WARNとして報告。安全な権限修正を優先し、性能修正はクエリ影響を確認して別途対応する。
+
+Advisorの「RLS enabled no policy」件数には、検証用テーブルやservice_role専用テーブルも含まれる。全48件に一律の公開SELECT/INSERTポリシーを追加してはならない。必要な操作を特定し、最小権限を維持する。
+
+### GitHubブランチ差分
+`gf-mypage-demo/main` と `review/driver-mypage-nov25` は単純な前後関係ではない。比較結果は `review/driver-mypage-nov25` がmainより115コミット先行、main側も6コミット先行で、分岐（diverged）。レビュー側には書類再提出・承認、月別納車、GAS Bridge、Supabase Function、テスト等の追加ファイルが含まれる。
+
+したがって、レビュー枝をそのままmainへマージしたり、mainをレビュー枝で上書きしてはならない。ファイル単位で本番接続先・関数名・GASルート・実デプロイ版を照合し、統合アプリの実装基準を決める。今回作成した設計ブランチはmain起点のまま保持し、次の実装ブランチはこの差分監査後に選ぶ。
+
+### 次の作業順（更新）
+1. **DBアクセス監査**: publicテーブルのRLS、ポリシー、GRANT、Edge Function service_role利用箇所を一覧化。テーブル単位で用途・正本・利用者・許可操作を記録。
+2. **本番/検証データの境界**: *_test、*_review、*_stage、*_demo、*_prod、接尾辞なしテーブルを分類。件数・主キー・重複・参照関係を照合。既存データは削除しない。
+3. **Edge Functions監査**: 全関数についてverify_jwt、関数内Bearer検証、Origin、スタッフ/ドライバー権限、service_role利用、入力上限、idempotency、書き込み対象を記録。verify_jwt=falseでも独自認証があるかをソースで確認。
+4. **GitHub差分統合**: mainとreview枝の追加コードを機能別に比較。競合解消後の統合基準ブランチを決定。
+5. **読み取り専用の統合ホーム**: 認証済みスタッフ向けのメニュー枠と、既存読み取りAPIの接続から始める。書き込み・本番デプロイは別途承認。
+6. **本番事故管理**: *_testテーブルを直接本番利用せず、実際の事故受付レコード構造・タスク仕様・添付ファイルの保存先を確定してから本番用スキーマを設計する。
+
+**追加監査後も、DB変更・RLS変更・Secrets変更・Edge Function再デプロイ・GAS本番変更・データ削除/移動は未実施。**
