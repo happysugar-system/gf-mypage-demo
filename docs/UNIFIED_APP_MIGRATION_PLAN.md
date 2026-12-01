@@ -301,3 +301,43 @@ Advisorの「RLS enabled no policy」件数には、検証用テーブルやserv
 6. **本番事故管理**: *_testテーブルを直接本番利用せず、実際の事故受付レコード構造・タスク仕様・添付ファイルの保存先を確定してから本番用スキーマを設計する。
 
 **追加監査後も、DB変更・RLS変更・Secrets変更・Edge Function再デプロイ・GAS本番変更・データ削除/移動は未実施。**
+
+
+## 12. 追加セキュリティ監査（関数定義・権限・テーブル分類）
+
+### テーブル分類
+publicスキーマのベーステーブルを分類したところ、合計57テーブルだった。
+
+| 分類 | 件数 | RLS有効 |
+|---|---:|---:|
+| *_test | 20 | 20 |
+| *_review | 3 | 3 |
+| *_demo | 1 | 1 |
+| *_prod | 6 | 6 |
+| 接尾辞なし | 27 | 27 |
+
+RLS有効は全57件。接尾辞なし＝本番確定ではない。テーブルの作成経緯、実際のデータ、利用関数、書き込み元を確認して本番用途を確定する。
+
+### Security Advisorの具体的な結果
+- RLS enabled no policy: 48件（INFO）
+- anonから実行可能なSECURITY DEFINER関数: 1件（WARN）— public.rls_auto_enable()
+- authenticatedから実行可能なSECURITY DEFINER関数: 10件（WARN）
+- Auth leaked password protection disabled: 1件（WARN）
+
+`rls_auto_enable()` は public スキーマの新規テーブルにRLSを有効化するevent trigger関数で、関数定義は `search_path = pg_catalog` に固定されていた。DB権限照会ではanon_execute=true、authenticated_execute=true。イベントトリガー用関数のため通常RPCからの実行可否と実害は追加確認が必要だが、公開ロールにEXECUTEが付いている状態は最小権限原則に合わない。関数を削除せず、イベントトリガーとの紐付けを確認した上で、PUBLIC/anon/authenticatedからの不要なEXECUTE権限をREVOKEする案を優先レビューする。**現時点では権限変更していない。**
+
+authenticated実行可能なSECURITY DEFINER関数のうち、次を本文確認した。
+- `gf153_find_driver_candidates`: `gf_mypage_admins` による管理者確認、search_path空固定、氏名一致候補の上限20件。
+- `gf153_review_registration`: 管理者確認、申請行FOR UPDATE、氏名・電話番号・DriverID・既存リンク重複を確認して承認。search_path空固定。
+- `gf_accident_action_test` / `gf_accident_read_test` / `gf_accident_update_test`: 固定の検証用受付ID、固定のテストユーザーUUID、*_testテーブルを参照する検証専用RPC。統合アプリの本番事故APIとして使用禁止。
+- 他のSECURITY DEFINER関数も含め、残りの定義・実行権限・search_path・副作用・返却情報を全件レビューする。
+
+### 重要な運用判断
+- *_test / *_review / *_demo のテーブルと関数を本番メニューから呼び出さない。
+- *_prodテーブルも、名称だけを根拠に公開しない。関数の認証・認可とGRANTを確認する。
+- service_roleキーはRLSを迂回するため、service_roleを使うEdge Functionは全てユーザーJWTを検証し、業務ロールをサーバー側で判定する。
+- RLS no policyの48件に一律ポリシーを付けない。anon/authenticatedに直接触らせない設計なら、RLSを維持しservice_role経由の関数だけに限定する。
+- Authの漏洩パスワード保護は本番公開前に有効化する。既存利用者のログインへの影響を確認してから設定変更する。
+
+### 現段階で変更していないもの
+DBテーブル、RLS、GRANT、RPC、Auth設定、Storage、Secrets、Edge Functions、GAS、GitHub Pagesの本番公開先は変更していない。調査はカタログ・管理API・Security/Performance Advisorの読み取りのみ。
