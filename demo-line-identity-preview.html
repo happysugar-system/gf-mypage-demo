@@ -263,17 +263,12 @@ async function loadDriverIntake(){
    input.maxLength=key==='kana'?80:key==='area'?200:100;
    label.append(input);fields.append(label);
   }
-  const label=document.createElement('label');label.textContent='希望の連絡方法';
-  const select=document.createElement('select');select.name='preferredContact';select.required=true;
-  for(const [value,text] of [['','選択してください'],['line','LINE'],['phone','電話'],['email','メール']]){
-   select.add(new Option(text,value));
-  }
-  label.append(select);fields.append(label);
+
  }
  submit.disabled=false;
 }
 document.getElementById('driverForm').addEventListener('submit',async e=>{e.preventDefault();const button=document.getElementById('driverSubmit'),out=document.getElementById('driverStatus');button.disabled=true;out.textContent='送信中…';try{const idToken=liff.getIDToken();if(!idToken)throw Error('LINE認証を取得できませんでした');const response=await fetch(driverRegistrationEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(driverIntake
-   ? {action:'confirm_intake',line_id_token:idToken,receipt:driverIntake.receipt,missing:Object.fromEntries(new FormData(e.currentTarget))}
+   ? {action:'confirm_intake',line_id_token:idToken,receipt:driverIntake.receipt,missing:{...Object.fromEntries(new FormData(e.currentTarget)),preferredContact:'line'}}
    : {action:'submit',line_id_token:idToken,full_name:document.getElementById('driverName').value,phone_number:document.getElementById('driverPhone').value,email:document.getElementById('driverEmail').value})});const data=await response.json();if(!response.ok||!data.received)throw Error(data.error||'送信できませんでした');out.textContent=data.message||'申請を受け付けました。';button.textContent='登録完了';if(data.status==='approved'){location.reload();}}catch(err){out.textContent=err.message||'通信に失敗しました';button.disabled=false;}});
 
 init();
