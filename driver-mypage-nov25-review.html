@@ -144,11 +144,30 @@ async function init(){
    }
    const info=document.createElement('div');info.style.cssText='background:white;border-radius:10px;padding:14px;margin-top:16px';
    for(const [label,key] of [['申込番号','receipt_id'],['受付状況','reception_status'],['受付日時','received_at'],['納車希望','delivery_wish'],['稼働開始希望','start_wish'],['稼働エリア','application_area'],['申込時メールアドレス','application_email'],['契約状況','contract_status']]){const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0ef;padding:10px 0;font-size:14px';const left=document.createElement('span');left.textContent=label;const right=document.createElement('strong');right.style.cssText='text-align:right;overflow-wrap:anywhere';right.textContent=key==='reception_status'&&String(a[key]||'').trim()==='確認待ち'?'受付済み':a[key]||'未定';row.append(left,right);info.append(row);}out.append(info);
-   const updated=displayDate(a.vehicle_progress?.updated_at);
+   const assigned=(result.vehicles||[]).find(v=>v.vehicle_id===a.vehicle_progress?.vehicle_id);
+   if(assigned){
+     const car=document.createElement('p');
+     car.textContent=['割当車両',assigned.full_vehicle_number||assigned.vehicle_number,assigned['車種']]
+       .filter(Boolean).join(' ');
+     info.append(car);
+   }
+   const documentTypes={driver_license:'免許証',residence_certificate:'住民票'};
+   const requested=Array.isArray(a.document_resubmissions)
+     ?a.document_resubmissions.filter(type=>Object.hasOwn(documentTypes,type)).map(type=>documentTypes[type]):[];
+   if(requested.length){
+     const notice=document.createElement('aside');
+     notice.setAttribute('role','status');
+     notice.textContent=requested.join('・')+'の再提出をお願いします';
+     notice.style.cssText='margin:12px 0;padding:12px;background:#fff3df;border-radius:8px;color:#784600';
+     out.insertBefore(notice,info);
+   }
+   const progressUpdatedAt=a.vehicle_progress?.updated_at;
+   const updated=displayDate(progressUpdatedAt);
    if(updated){
      const date=document.createElement('small');
      date.style.cssText='float:right;font-weight:400';
-     date.textContent='更新日 '+updated;
+     date.textContent='更新日 '+updated+' '+new Date(progressUpdatedAt).toLocaleTimeString('ja-JP',
+       {hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tokyo'});
      status.append(date);
    }
    for(const [label,key] of [['納車予定日','delivery_available_date'],['納車確定日','delivery_confirmed_date']]){

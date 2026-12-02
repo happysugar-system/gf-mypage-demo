@@ -52,7 +52,7 @@ if(app&&signed){
   if(!progressError&&rows?.length===1&&items.some(v=>v.vehicle_id===rows[0].vehicle_id)){
     const entry=rows[0];
     if(['車両準備中','車両手配済み','名義変更前','名義変更中','名義変更済み'].includes(entry.stage)){
-      progress={stage:entry.stage,updated_at:entry.updated_at,stage_dates:entry.stage_dates||{},delivery_available_date:entry.delivery_available_date||null,delivery_confirmed_date:entry.delivery_confirmed_date||null};
+      progress={vehicle_id:entry.vehicle_id,stage:entry.stage,updated_at:entry.updated_at,stage_dates:entry.stage_dates||{},delivery_available_date:entry.delivery_available_date||null,delivery_confirmed_date:entry.delivery_confirmed_date||null};
     }
   }
 }
@@ -62,8 +62,19 @@ if(app&&signed&&!progress&&items.length===1){
   const aliases:Record<string,string>={'手配済み':'車両手配済み','名義変更準備中':'名義変更中'};
   const stage=aliases[raw]||raw;
   if(['車両準備中','車両手配済み','名義変更前','名義変更中','名義変更済み'].includes(stage)){
-    progress={stage,updated_at:null,stage_dates:{},delivery_available_date:vehicle['納車予定日']||null,delivery_confirmed_date:vehicle['納車確定日']||null};
+    progress={vehicle_id:vehicle.vehicle_id,stage,updated_at:null,stage_dates:{},delivery_available_date:vehicle['納車予定日']||null,delivery_confirmed_date:vehicle['納車確定日']||null};
   }
+}
+// Return only the document types awaiting action for this verified driver's application.
+let documentResubmissions: string[] = [];
+if(app){
+ try{
+  const {data:requests,error:requestError}=await db.from('gf_driver_document_review_requests')
+    .select('document_type').eq('driver_id',driverId).eq('receipt_id',app.receipt_id)
+    .eq('status','requested').limit(10);
+  if(!requestError)documentResubmissions=[...new Set((requests||[]).map(r=>String(r.document_type))
+    .filter(type=>type==='driver_license'||type==='residence_certificate'))];
+ }catch{/* keep the application and notices available */}
 }
 const stage=app?(signed?(progress?.stage||'車両準備中'):'申込受付'):null;
 // Notices are optional and never block existing driver information.
@@ -78,7 +89,7 @@ return reply({notices,vehicles:items,application:app?{
  contract_status:app.contract_status,contract_updated_at:app.contract_updated_at||null,
  delivery_wish:app.delivery_wish,start_wish:app.start_wish,
  application_area:detail.application_area,application_email:detail.application_email,
- stage,vehicle_progress:progress
+ stage,vehicle_progress:progress,document_resubmissions:documentResubmissions
 }:null});
 }catch{return reply({error:'通信エラーが発生しました'},503);}
 });
