@@ -33,14 +33,14 @@ Deno.serve(async(req:Request)=>{
    if(b.action!=="confirm_intake"||b.receipt!==intake.receipt_id)
      return reply(409,{error:"最新の受付内容を確認してから登録してください"});
    const missing:Record<string,string>={};
-   for(const [field,max] of Object.entries({kana:80,company:100,area:200,referrer:100,preferredContact:5})){
+   for(const [field,max] of Object.entries({kana:80,company:100,area:200,referrer:100})){
      const value=b.missing?.[field];
      if(value!=null&&(typeof value!=="string"||value.trim().length>max))return reply(400,{error:"入力内容を確認してください"});
      if(typeof value==="string")missing[field]=value.trim();
    }
-   if(!["line","phone","email"].includes(missing.preferredContact)||
-      (!intake.intake_payload.kana&&!intake.registration_supplement?.kana&&!/^[ァ-ヶー　 ]{1,80}$/.test(missing.kana||"")))
-     return reply(400,{error:"フリガナと希望の連絡方法を確認してください"});
+   missing.preferredContact="line";
+   if(!intake.intake_payload.kana&&!intake.registration_supplement?.kana&&!/^[ァ-ヶー　 ]{1,80}$/.test(missing.kana||""))
+     return reply(400,{error:"フリガナを確認してください"});
    const {data:confirmed,error}=await sb.rpc("gf_fast_confirm_driver_registration",{
      p_line:line.sub,p_receipt:intake.receipt_id,p_missing:missing
    });
