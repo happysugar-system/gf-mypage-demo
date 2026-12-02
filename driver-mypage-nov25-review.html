@@ -70,20 +70,27 @@ async function init(){
  async function refreshDriverNotices(){
   const request=++noticeRequest;
   const box=document.getElementById('lineDriverNotice'),out=document.getElementById('lineDriverNoticeText');
-  box.hidden=true;out.replaceChildren();
-  try{
-   const result=await readDriverVehicles();
-   if(request!==noticeRequest)return;
+  const token=liff.getIDToken();if(!token)return;
+  const noticeTask=(async()=>{
+   const response=await fetch('https://tgxrnrqxafytyqfwwsag.supabase.co/functions/v1/gf-line-driver-vehicles-detail-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'notices',line_id_token:token}),signal:AbortSignal.timeout(15000)});
+   if(!response.ok)throw Error('notice request failed');
+   const result=await response.json();if(request!==noticeRequest)return;
+   const notices=Array.isArray(result.notices)?result.notices.filter(n=>typeof n==='string'&&n.trim()).slice(0,10):[];
+   out.replaceChildren();
+   for(const notice of notices){const item=document.createElement('div');item.style.cssText='padding:8px 0;border-bottom:1px solid #d5e4df;white-space:pre-wrap;overflow-wrap:anywhere';item.textContent=notice;out.append(item);}
+   box.hidden=notices.length===0;
+  })();
+  const menuTask=(async()=>{
+   const result=await readDriverVehicles();if(request!==noticeRequest)return;
    const menus=driverMenuState(result);
    document.getElementById('lineDriverProgressOpen').hidden=!menus.application;
    document.getElementById('lineDriverVehiclesOpen').hidden=!menus.vehicles;
    if(!menus.application)document.getElementById('lineDriverProgressPanel').hidden=true;
    if(!menus.vehicles)document.getElementById('lineDriverVehiclesPanel').hidden=true;
-   const notices=Array.isArray(result.notices)?result.notices.filter(n=>typeof n==='string'&&n.trim()).slice(0,10):[];
-   for(const notice of notices){const item=document.createElement('div');item.style.cssText='padding:8px 0;border-bottom:1px solid #d5e4df';item.textContent=notice;out.append(item);}
-   box.hidden=notices.length===0;
-  }catch{/* notices must not block home */}
+  })();
+  await Promise.allSettled([noticeTask,menuTask]);
  }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!home.hidden)void refreshDriverNotices();});
  const progressPanel=document.getElementById('lineDriverProgressPanel');
  document.getElementById('lineDriverProgressOpen').onclick=async()=>{
   if(!progressPanel.hidden){progressPanel.hidden=true;return;}
