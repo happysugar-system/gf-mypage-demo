@@ -22,11 +22,19 @@ test('テスト用紐づけ解除と初回登録へ戻す機能を維持する',
   for(const fragment of ['id="demoResetArea"','id="demoResetDriver"','gf-line-driver-demo-reset-stage','reset_demo_driver_link','RESET_DEMO_DRIVER_LINK'])assert.ok(html.includes(fragment));
   assert.ok(html.includes('location.replace(location.origin+location.pathname'));
 });
-test('7段階の名称と納車可能日・確定日の表示がある',()=>{
-  const names=['申込受付','契約締結','車両準備中','車両手配済み','名義変更前','名義変更中','名義変更済み'];
+test('6段階の名称と割当車番・納車予定日・確定日の表示がある',()=>{
+  const names=['申込受付','契約締結','車両準備中','名義変更前','名義変更中','名義変更済み'];
   for(const stage of names)assert.ok(html.includes("'"+stage+"'"),'missing stage '+stage);
-  for(const label of ['納車可能日','納車確定日'])assert.ok(html.includes(label));
+  assert.ok(html.includes('const steps='+JSON.stringify(names).replaceAll('"',"'")));
+  for(const label of ['割当車番：','納車予定日','納車確定日'])assert.ok(html.includes(label));
   for(const column of ['delivery_available_date','delivery_confirmed_date','stage_dates'])assert.ok(html.includes(column)&&api.includes(column));
+});
+test('車両依頼済みの初回登録では受付内容を確認して送る',()=>{
+  assert.ok(html.includes("action:'prefill'"));
+  assert.ok(html.includes("action:'confirm_intake'"));
+  assert.ok(html.includes("receipt:driverIntake.receipt"));
+  assert.ok(html.includes("最新の車両依頼の内容を表示しました"));
+  assert.ok(html.includes('gf-line-driver-vehicles-detail-review'));
 });
 test('LINEの承認済みのDriverIDから本人の進捗だけ取得する',()=>{
   assert.ok(api.includes(".eq('line_user_id',line.sub)"));
