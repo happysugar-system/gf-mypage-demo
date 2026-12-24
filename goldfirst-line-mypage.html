@@ -327,10 +327,15 @@ async function init(){
   try{
    const result=await readDriverVehicles();
    const a=result.application;
+   const waitingRequest=result.vehicle_request?.status==='名変待ち';
+   if(waitingRequest){
+    const waiting=document.createElement('div');waiting.style.cssText='background:#e9f3ee;color:#176b55;border-radius:10px;padding:14px;font-weight:700;margin-bottom:12px';
+    waiting.textContent='車両依頼受付済み（車両割当待ち）';out.append(waiting);
+   }
    if(!a){
     const vehicles=Array.isArray(result.vehicles)?result.vehicles:[];
-    if(!vehicles.length){msg.textContent='申込履歴と現在の利用車両情報は登録されていません。';return;}
-    msg.textContent='過去の申込履歴はありません。現在の車両台帳の情報を表示しています。';
+    if(!vehicles.length){msg.textContent=waitingRequest?'':'申込履歴と現在の利用車両情報は登録されていません。';return;}
+    msg.textContent=waitingRequest?'現在の車両台帳の情報を表示しています。':'過去の申込履歴はありません。現在の車両台帳の情報を表示しています。';
     for(const v of vehicles){
      const box=document.createElement('div');box.style.cssText='background:white;border-radius:10px;padding:14px;margin:12px 0';
      const title=document.createElement('h4');title.textContent=v.full_vehicle_number||v.vehicle_number||'車番未登録';box.append(title);
